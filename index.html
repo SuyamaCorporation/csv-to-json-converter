@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CSV ↔ JSON 双方向変換</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif; }
+  .tab-active { background-color: #1e40af; color: white; }
+  .tab-inactive { background-color: #e5e7eb; color: #1f2937; }
+  textarea { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+</style>
+</head>
+<body class="bg-gray-50 min-h-screen text-gray-900">
+<header class="bg-blue-800 text-white p-4 shadow">
+  <h1 class="text-2xl font-bold">CSV ↔ JSON 双方向変換</h1>
+  <p class="text-sm opacity-90">ローカル処理のみ・データはサーバに送信されません</p>
+</header>
+
+<main class="max-w-5xl mx-auto p-4">
+  <nav class="flex gap-2 mb-4" role="tablist">
+    <button id="tab-c2j" class="px-4 py-2 rounded font-semibold tab-active" role="tab" aria-selected="true" aria-controls="panel-c2j">CSV → JSON</button>
+    <button id="tab-j2c" class="px-4 py-2 rounded font-semibold tab-inactive" role="tab" aria-selected="false" aria-controls="panel-j2c">JSON → CSV</button>
+  </nav>
+
+  <!-- CSV to JSON Panel -->
+  <section id="panel-c2j" role="tabpanel" class="bg-white rounded-lg shadow p-4 space-y-4">
+    <div class="grid sm:grid-cols-3 gap-3 items-end">
+      <div>
+        <label for="c2j-delim" class="block text-sm font-medium mb-1">区切り文字</label>
+        <select id="c2j-delim" class="w-full border rounded p-2">
+          <option value="auto">自動検出</option>
+          <option value=",">カンマ ( , )</option>
+          <option value="\t">タブ ( \t )</option>
+          <option value=";">セミコロン ( ; )</option>
+        </select>
+      </div>
+      <div>
+        <label for="c2j-header" class="block text-sm font-medium mb-1">ヘッダ行</label>
+        <select id="c2j-header" class="w-full border rounded p-2">
+          <option value="yes">あり</option>
+          <option value="no">なし</option>
+        </select>
+      </div>
+      <div>
+        <label for="c2j-format" class="block text-sm font-medium mb-1">出力形式</label>
+        <select id="c2j-format" class="w-full border rounded p-2">
+          <option value="objects">array-of-objects</option>
+          <option value="arrays">array-of-arrays</option>
+        </select>
+      </div>
+    </div>
+
+    <div>
+      <label for="c2j-file" class="block text-sm font-medium mb-1">CSV ファイルアップロード (最大 5MB)</label>
+      <input type="file" id="c2j-file" accept=".csv,.tsv,.txt" class="block w-full text-sm">
+    </div>
+
+    <div>
+      <label for="c2j-input" class="block text-sm font-medium mb-1">CSV 入力</label>
+      <textarea id="c2j-input" rows="8" class="w-full border rounded p-2 text-sm" placeholder="name,age,city&#10;Taro,30,Tokyo&#10;Hanako,25,Osaka"></textarea>
+    </div>
+
+    <div class="flex flex-wrap gap-2">
+      <button id="c2j-convert" class="bg-blue-700 text-white px-4 py-2 rounded hover:bg-blue-800">変換実行</button>
+      <button id="c2j-copy" class="bg-gray-200 px-4 py-2 rounded hover:bg-gray-300">コピー</button>
+      <button id="c2j-download" class="bg-green-700 text-white px-4 py-2 rounded hover:bg-green-800">ダウンロード (.json)</button>
+      <button id="c2j-clear" class="bg-gray-200 px-4 py-2 rounded hover:bg-gray-300">クリア</button>
+    </div>
+
+    <div>
+      <label for="c2j-output" class="block text-sm font-medium mb-1">JSON 出力（インデント 2）</label>
+      <textarea id="c2j-output" rows="10" readonly class="w-full border rounded p-2 bg-gray-50 text-sm"></textarea>
+    </div>
+
+    <p id="c2j-status" class="text-sm text-gray-600" role="status" aria-live="polite"></p>
+  </section>
+
+  <!-- JSON to CSV Panel -->
+  <section id="panel-j2c" role="tabpanel" class="bg-white rounded-lg shadow p-4 space-y-4 hidden">
+    <div class="grid sm:grid-cols-2 gap-3 items-end">
+      <div>
+        <label for="j2c-delim" class="block text-sm font-medium mb-1">出力区切り</label>
+        <select id="j2c-delim" class="w-full border rounded p-2">
+          <option value=",">CSV (カンマ)</option>
+          <option value="\t">TSV (タブ)</option>
+          <option value=";">Semicolon</option>
+        </select>
+      </div>
+      <div>
+        <label for="j2c-header" class="block text-sm font-medium mb-1">ヘッダ出力</label>
+        <select id="j2c-header" class="w-full border rounded p-2">
+          <option value="yes">あり (自動生成)</option>
+          <option value="no">なし</option>
+        </select>
+      </div>
+    </div>
+
+    <div>
+      <label for="j2c-file" class="block text-sm font-medium mb-1">JSON ファイルアップロード (最大 5MB)</label>
+      <input type="file" id="j2c-file" accept=".json,.txt" class="block w-full text-sm">
+    </div>
+
+    <div>
+      <label for="j2c-input" class="block text-sm font-medium mb-1">JSON 入力（配列）</label>
+      <textarea id="j2c-input" rows="8" class="w-full border rounded p-2 text-sm" placeholder='[{"name":"Taro","age":30},{"name":"Hanako","age":25}]'></textarea>
+    </div>
+
+    <div class="flex flex-wrap gap-2">
+      <button id="j2c-convert" class="bg-blue-700 text-white px-4 py-2 rounded hover:bg-blue-800">変換実行</button>
+      <button id="j2c-copy" class="bg-gray-200 px-4 py-2 rounded hover:bg-gray-300">コピー</button>
+      <button id="j2c-download" class="bg-green-700 text-white px-4 py-2 rounded hover:bg-green-800">ダウンロード (.csv)</button>
+      <button id="j2c-clear" class="bg-gray-200 px-4 py-2 rounded hover:bg-gray-300">クリア</button>
+    </div>
+
+    <div>
+      <label for="j2c-output" class="block text-sm font-medium mb-1">CSV 出力</label>
+      <textarea id="j2c-output" rows="10" readonly class="w-full border rounded p-2 bg-gray-50 text-sm"></textarea>
+    </div>
+
+    <p id="j2c-status" class="text-sm text-gray-600" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="mt-6 bg-white rounded-lg shadow p-4">
+    <h2 class="text-lg font-bold mb-2">直近 5 入力履歴</h2>
+    <ul id="history-list" class="space-y-1 text-sm"></ul>
+    <button id="history-clear" class="mt-2 text-xs text-red-700 underline">履歴クリア</button>
+  </section>
+
+  <footer class="mt-6 text-xs text-gray-500 text-center">
+    ローカル処理のみ・データはサーバに送信されません
+  </footer>
+</main>
+
+<script>
+(function(){
+  'use strict';
+  const LS_KEY = 'csv-to-json-converter:history';
+  const MAX_HISTORY = 5;
+  const MAX_FILE_SIZE = 5 * 1024 * 1024;
+
+  // ====== Tab switching ======
+  const tabC2J = document.getElementById('tab-c2j');
+  const tabJ2C = document.getElementById('tab-j2c');
+  const panelC2J = document.getElementById('panel-c2j');
+  const panelJ2C = document.getElementById('panel-j2c');
+
+  function switchTab(target){
+    if(target === 'c2j'){
+      tabC2J.classList.add('tab-active'); tabC2J.classList.remove('tab-inactive');
+      tabJ2C.classList.add('tab-inactive'); tabJ2C.classList.remove('tab-active');
+      tabC2J.setAttribute('aria-selected','true'); tabJ2C.setAttribute('aria-selected','false');
+      panelC2J.classList.remove('hidden'); panelJ2C.classList.add('hidden');
+    } else {
+      tabJ2C.classList.add('tab-active'); tabJ2C.classList.remove('tab-inactive');
+      tabC2J.classList.add('tab-inactive'); tabC2J.classList.remove('tab-active');
+      tabJ2C.setAttribute('aria-selected','true'); tabC2J.setAttribute('aria-selected','false');
+      panelJ2C.classList.remove('hidden'); panelC2J.classList.add('hidden');
+    }
+  }
+  tabC2J.addEventListener('click', () => switchTab('c2j'));
+  tabJ2C.addEventListener('click', () => switchTab('j2c'));
+
+  // ====== CSV parser (RFC4180-ish) ======
+  function parseCSV(text, delim){
+    const rows = [];
+    let row = [], field = '', inQuotes = false;
+    for(let i=0; i<text.length; i++){
+      const ch = text[i];
+      if(inQuotes){
+        if(ch === '"'){
+          if(text[i+1] === '"'){ field += '"'; i++; }
+          else { inQuotes = false; }
+        } else { field += ch; }
+      } else {
+        if(ch === '"'){ inQuotes = true; }
+        else if(ch === delim){ row.push(field); field = ''; }
+        else if(ch === '\n'){ row.push(field); rows.push(row); row = []; field = ''; }
+        else if(ch === '\r'){ /* skip */ }
+        else { field += ch; }
+      }
+    }
+    if(field.length > 0 || row.length > 0){ row.push(field); rows.push(row); }
+    return rows.filter(r => !(r.length === 1 && r[0] === ''));
+  }
+
+  function detectDelim(text){
+    const firstLine = text.split('\n')[0] || '';
+    const counts = {
+      ',': (firstLine.match(/,/g) || []).length,
+      '\t': (firstLine.match(/\t/g) || []).length,
+      ';': (firstLine.match(/;/g) || []).length
+    };
+    let best = ',', max = 0;
+    for(const k in counts){ if(counts[k] > max){ max = counts[k]; best = k; } }
+    return best;
+  }
+
+  // ====== CSV escape for output ======
+  function csvEscape(val, delim){
+    if(val === null || val === undefined) return '';
+    const s = String(val);
+    if(s.includes('"') || s.includes(delim) || s.includes('\n') || s.includes('\r')){
+      return '"' + s.replace(/"/g, '""') + '"';
+    }
+    return s;
+  }
+
+  // ====== History ======
+  function loadHistory(){
+    try { return JSON.parse(localStorage.getItem(LS_KEY) || '[]'); } catch(e){ return []; }
+  }
+  function saveHistory(arr){ localStorage.setItem(LS_KEY, JSON.stringify(arr.slice(0, MAX_HISTORY))); }
+  function addHistory(type, content){
+    const arr = loadHistory();
+    const title = (content || '').slice(0, 30).replace(/\s+/g, ' ');
+    arr.unshift({ type, title, content, ts: new Date().toISOString() });
+    saveHistory(arr);
+    renderHistory();
+  }
+  function renderHistory(){
+    const ul = document.getElementById('history-list');
+    const arr = loadHistory();
+    if(arr.length === 0){ ul.innerHTML = '<li class="text-gray-500">履歴なし</li>'; return; }
+    ul.innerHTML = arr.map((h, i) => {
+      const safeTitle = escapeHtml(h.title || '(空)');
+      return `<li class="flex items-center gap-2"><span class="text-xs px-2 py-0.5 bg-blue-100 text-blue-800 rounded">${h.type}</span><button class="text-left text-blue-700 underline hover:text-blue-900" data-idx="${i}">${safeTitle}</button><span class="text-xs text-gray-500">${h.ts.slice(0,16).replace('T',' ')}</span></li>`;
+    }).join('');
+    ul.querySelectorAll('button[data-idx]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = +btn.dataset.idx;
+        const h = loadHistory()[idx];
+        if(!h) return;
+        if(h.type === 'CSV'){
+          switchTab('c2j');
+          document.getElementById('c2j-input').value = h.content;
+        } else {
+          switchTab('j2c');
+          document.getElementById('j2c-input').value = h.content;
+        }
+      });
+    });
+  }
+  function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+  document.getElementById('history-clear').addEventListener('click', () => {
+    if(confirm('履歴を全て削除しますか？')){ localStorage.removeItem(LS_KEY); renderHistory(); }
+  });
+
+  // ====== File upload ======
+  function readFile(file, cb){
+    if(!file) return;
+    if(file.size > MAX_FILE_SIZE){ alert('ファイルサイズが 5MB を超えています'); return; }
+    const reader = new FileReader();
+    reader.onload = e => cb(e.target.result);
+    reader.onerror = () => alert('読み込みエラー');
+    reader.readAsText(file);
+  }
+
+  document.getElementById('c2j-file').addEventListener('change', e => {
+    readFile(e.target.files[0], txt => { document.getElementById('c2j-input').value = txt; });
+  });
+  document.getElementById('j2c-file').addEventListener('change', e => {
+    readFile(e.target.files[0], txt => { document.getElementById('j2c-input').value = txt; });
+  });
+
+  // ====== CSV → JSON convert ======
+  document.getElementById('c2j-convert').addEventListener('click', () => {
+    const input = document.getElementById('c2j-input').value;
+    const status = document.getElementById('c2j-status');
+    const output = document.getElementById('c2j-output');
+    if(!input.trim()){ status.textContent = '入力が空です'; output.value = ''; return; }
+    let delimSel = document.getElementById('c2j-delim').value;
+    if(delimSel === '\\t') delimSel = '\t';
+    const delim = delimSel === 'auto' ? detectDelim(input) : delimSel;
+    const hasHeader = document.getElementById('c2j-header').value === 'yes';
+    const format = document.getElementById('c2j-format').value;
+    try {
+      const rows = parseCSV(input, delim);
+      if(rows.length === 0){ status.textContent = 'データなし'; output.value = ''; return; }
+      let result;
+      if(format === 'arrays'){
+        result = hasHeader ? rows.slice(1) : rows;
+      } else {
+        const headers = hasHeader ? rows[0] : rows[0].map((_, i) => `col${i+1}`);
+        const dataRows = hasHeader ? rows.slice(1) : rows;
+        result = dataRows.map(r => {
+          const o = {};
+          headers.forEach((h, i) => { o[h] = r[i] !== undefined ? r[i] : ''; });
+          return o;
+        });
+      }
+      output.value = JSON.stringify(result, null, 2);
+      const dispDelim = delim === '\t' ? 'TAB' : delim;
+      status.textContent = `変換完了: ${result.length} 行 / 区切り: ${dispDelim}`;
+      addHistory('CSV', input);
+    } catch(err){
+      status.textContent = 'エラー: ' + err.message;
+      output.value = '';
+    }
+  });
+
+  document.getElementById('c2j-copy').addEventListener('click', () => {
+    const out = document.getElementById('c2j-output').value;
+    if(!out){ return; }
+    navigator.clipboard.writeText(out).then(() => {
+      document.getElementById('c2j-status').textContent = 'コピーしました';
+    }).catch(() => {
+      document.getElementById('c2j-output').select();
+      document.execCommand('copy');
+      document.getElementById('c2j-status').textContent = 'コピーしました (fallback)';
+    });
+  });
+
+  document.getElementById('c2j-download').addEventListener('click', () => {
+    const out = document.getElementById('c2j-output').value;
+    if(!out) return;
+    downloadFile(out, 'converted.json', 'application/json');
+  });
+
+  document.getElementById('c2j-clear').addEventListener('click', () => {
+    document.getElementById('c2j-input').value = '';
+    document.getElementById('c2j-output').value = '';
+    document.getElementById('c2j-status').textContent = '';
+  });
+
+  // ====== JSON → CSV convert ======
+  document.getElementById('j2c-convert').addEventListener('click', () => {
+    const input = document.getElementById('j2c-input').value;
+    const status = document.getElementById('j2c-status');
+    const output = document.getElementById('j2c-output');
+    if(!input.trim()){ status.textContent = '入力が空です'; output.value = ''; return; }
+    let delimSel = document.getElementById('j2c-delim').value;
+    if(delimSel === '\\t') delimSel = '\t';
+    const hasHeader = document.getElementById('j2c-header').value === 'yes';
+    try {
+      const parsed = JSON.parse(input);
+      if(!Array.isArray(parsed)) throw new Error('JSON は配列である必要があります');
+      if(parsed.length === 0){ status.textContent = '空配列です'; output.value = ''; return; }
+      let lines = [];
+      if(parsed.every(v => Array.isArray(v))){
+        if(hasHeader){
+          const maxLen = Math.max(...parsed.map(r => r.length));
+          const headers = Array.from({length:maxLen}, (_,i)=>`col${i+1}`);
+          lines.push(headers.map(h => csvEscape(h, delimSel)).join(delimSel));
+        }
+        for(const row of parsed){
+          lines.push(row.map(v => csvEscape(v, delimSel)).join(delimSel));
+        }
+      } else if(parsed.every(v => v && typeof v === 'object')){
+        const headerSet = new Set();
+        parsed.forEach(o => Object.keys(o).forEach(k => headerSet.add(k)));
+        const headers = Array.from(headerSet);
+        if(hasHeader){
+          lines.push(headers.map(h => csvEscape(h, delimSel)).join(delimSel));
+        }
+        for(const o of parsed){
+          lines.push(headers.map(h => csvEscape(o[h], delimSel)).join(delimSel));
+        }
+      } else {
+        throw new Error('配列の要素は全てオブジェクト or 全て配列である必要があります');
+      }
+      output.value = lines.join('\n');
+      status.textContent = `変換完了: ${parsed.length} 行`;
+      addHistory('JSON', input);
+    } catch(err){
+      status.textContent = 'エラー: ' + err.message;
+      output.value = '';
+    }
+  });
+
+  document.getElementById('j2c-copy').addEventListener('click', () => {
+    const out = document.getElementById('j2c-output').value;
+    if(!out) return;
+    navigator.clipboard.writeText(out).then(() => {
+      document.getElementById('j2c-status').textContent = 'コピーしました';
+    }).catch(() => {
+      document.getElementById('j2c-output').select();
+      document.execCommand('copy');
+      document.getElementById('j2c-status').textContent = 'コピーしました (fallback)';
+    });
+  });
+
+  document.getElementById('j2c-download').addEventListener('click', () => {
+    const out = document.getElementById('j2c-output').value;
+    if(!out) return;
+    downloadFile(out, 'converted.csv', 'text/csv');
+  });
+
+  document.getElementById('j2c-clear').addEventListener('click', () => {
+    document.getElementById('j2c-input').value = '';
+    document.getElementById('j2c-output').value = '';
+    document.getElementById('j2c-status').textContent = '';
+  });
+
+  function downloadFile(content, filename, mime){
+    const blob = new Blob([content], { type: mime + ';charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
+  }
+
+  renderHistory();
+})();
+</script>
+</body>
+</html>
